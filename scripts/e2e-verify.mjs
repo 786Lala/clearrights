@@ -48,6 +48,24 @@ try {
   await page.screenshot({ path: path.join(screenshotsDir, '01-intake-home.png') });
   console.log('Captured 01-intake-home.png');
 
+  // 0a. Verify Paste inline validation (submit-not-pre-disabled & error-clears-on-fix)
+  await page.getByTestId('paste-tab-btn').click();
+  await page.getByTestId('analyze-paste-btn').click();
+  await page.getByTestId('paste-error').waitFor({ state: 'visible' });
+  await page.getByTestId('paste-textarea').fill('This sample billing text has well over twenty-five characters.');
+  await page.getByTestId('paste-error').waitFor({ state: 'hidden' });
+
+  // 0b. Verify Settings Modal Escape close & focus restoration
+  await page.getByTestId('settings-btn').click();
+  await page.getByTestId('settings-modal').waitFor({ state: 'visible' });
+  await page.keyboard.press('Escape');
+  await page.getByTestId('settings-modal').waitFor({ state: 'hidden', timeout: 5000 });
+  const focusedTestId = await page.evaluate(() => document.activeElement?.getAttribute('data-testid'));
+  if (focusedTestId !== 'settings-btn') {
+    throw new Error(`Expected focus to return to settings-btn after Escape, got: ${focusedTestId}`);
+  }
+  console.log('Verified Paste validation + SettingsModal Escape focus restoration.');
+
   // 1. Analyze Medical ER Sample with real on-device Transformers.js models
   await page.getByTestId('load-sample-medical-er').click();
   await page.getByTestId('summary-panel').waitFor({ state: 'visible', timeout: 120000 });
@@ -66,11 +84,14 @@ try {
   await page.screenshot({ path: path.join(screenshotsDir, '02-medical-summary.png') });
   console.log('Captured 02-medical-summary.png');
 
-  // 2. Inspect Red Flags tab & PII Shield toggle
-  await page.getByTestId('tab-flags').click();
+  // 2. Verify WAI-ARIA ArrowRight tab keyboard navigation & PII Shield + Toast
+  await page.getByTestId('tab-summary').focus();
+  await page.keyboard.press('ArrowRight');
   await page.getByTestId('flags-panel').waitFor({ state: 'visible' });
   await page.getByTestId('pii-toggle-btn').click();
   await page.getByTestId('pii-banner').waitFor({ state: 'visible' });
+  await page.getByTestId('toast-notification').waitFor({ state: 'visible' });
+  await page.waitForTimeout(260); // let 220ms toast entrance settle cleanly before screenshot
   const docBody = await page.getByTestId('annotated-document-body').innerText();
   if (!docBody.includes('[REDACTED-SSN]')) {
     throw new Error('PII Shield did not mask SSN inline.');
@@ -124,6 +145,18 @@ try {
   if (!ocrMetric.includes('$')) {
     throw new Error(`OCR scan failed to extract disputable dollar charges, got: ${ocrMetric}`);
   }
+
+  // 7. Verify Mobile Responsive Layout (390x844) — zero horizontal overflow
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.waitForTimeout(200);
+  const mobileOverflow = await page.evaluate(
+    () => document.documentElement.scrollWidth > window.innerWidth + 1
+  );
+  if (mobileOverflow) {
+    throw new Error('Detected horizontal scroll overflow on 390px mobile viewport!');
+  }
+  await page.screenshot({ path: path.join(screenshotsDir, '07-mobile-view.png') });
+  console.log('Captured 07-mobile-view.png (zero horizontal overflow)');
 
   await browser.close();
 

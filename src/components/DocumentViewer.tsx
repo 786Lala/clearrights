@@ -1,5 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ChevronDown, ChevronUp, Cpu, Eye, FileImage, FileText, ShieldCheck } from 'lucide-react';
+import {
+  AlertOctagon,
+  AlertTriangle,
+  ChevronDown,
+  Cpu,
+  Eye,
+  FileImage,
+  FileText,
+  ShieldCheck,
+} from 'lucide-react';
 import type { AnalysisResult, DetectedFlag, Severity } from '../types/analysis';
 
 interface DocumentViewerProps {
@@ -51,7 +60,6 @@ function buildAnnotatedSegments(analysis: AnalysisResult, piiMasked: boolean): T
       : undefined;
 
     if (pii) {
-      // Only emit the mask token once at the start of the PII span
       if (start === pii.start) {
         segments.push({
           key: `pii-${pii.id}-${start}`,
@@ -109,80 +117,92 @@ export function DocumentViewer({
   return (
     <section
       aria-label="Annotated source document"
-      className="no-print flex flex-col rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)]"
+      className="no-print flex flex-col overflow-hidden rounded-[var(--radius-outer)] border border-[var(--border-hairline)] bg-[var(--bg-surface)]"
     >
       {/* Top Toolbar */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-hairline)] px-4 py-3">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border-hairline)] px-4 py-3.5">
         <div className="min-w-0">
           <div className="flex items-center gap-2">
             <FileText className="h-4 w-4 shrink-0 text-[var(--accent)]" aria-hidden="true" />
-            <h2 className="truncate text-base font-semibold text-[var(--ink-primary)]">
+            <h2 className="truncate text-base font-semibold tracking-tight text-[var(--ink-primary)]">
               {analysis.title}
             </h2>
           </div>
-          <div className="mt-0.5 flex flex-wrap items-center gap-3 text-xs text-[var(--ink-secondary)]">
+
+          {/* Non-color-only severity legend using distinct icons */}
+          <div className="mt-1 flex flex-wrap items-center gap-3.5 text-xs text-[var(--ink-secondary)]">
             <span className="inline-flex items-center gap-1">
-              <span className="h-2 w-2 rounded-xs bg-[#DC2626]" aria-hidden="true" />
-              Critical
+              <AlertOctagon className="h-3.5 w-3.5 text-[var(--critical-ink)]" aria-hidden="true" />
+              <span>Critical</span>
             </span>
             <span className="inline-flex items-center gap-1">
-              <span className="h-2 w-2 rounded-xs bg-[#D97706]" aria-hidden="true" />
-              Caution
+              <AlertTriangle className="h-3.5 w-3.5 text-[var(--caution-ink)]" aria-hidden="true" />
+              <span>Caution</span>
             </span>
             <span className="inline-flex items-center gap-1">
-              <span className="h-2 w-2 rounded-xs bg-[#15803D]" aria-hidden="true" />
-              Protected Right
+              <ShieldCheck className="h-3.5 w-3.5 text-[var(--accent)]" aria-hidden="true" />
+              <span>Protected right</span>
             </span>
           </div>
         </div>
 
         {analysis.sourcePreviewUrl && (
-          <div className="inline-flex rounded-md border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-0.5">
+          <div
+            role="group"
+            aria-label="Document view mode"
+            className="relative grid grid-cols-2 rounded-[var(--radius-control)] border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-0.5"
+          >
+            <span
+              aria-hidden="true"
+              className="pointer-events-none absolute top-0.5 bottom-0.5 left-0.5 w-[calc(50%-2px)] rounded-[var(--radius-inner)] bg-[var(--bg-surface)] shadow-xs"
+              style={{
+                transform: viewMode === 'annotated' ? 'translateX(0%)' : 'translateX(100%)',
+                transition: 'transform 200ms var(--ease-in-out)',
+              }}
+            />
             <button
               type="button"
+              aria-pressed={viewMode === 'annotated'}
               onClick={() => setViewMode('annotated')}
-              className={`inline-flex items-center gap-1 rounded px-2.5 py-1 text-xs font-medium ${
-                viewMode === 'annotated'
-                  ? 'bg-[var(--bg-surface)] text-[var(--ink-primary)]'
-                  : 'text-[var(--ink-secondary)]'
+              className={`relative z-10 inline-flex h-7 items-center justify-center gap-1 rounded-[var(--radius-inner)] px-2.5 text-xs font-medium ${
+                viewMode === 'annotated' ? 'text-[var(--ink-primary)]' : 'text-[var(--ink-secondary)]'
               }`}
             >
               <Eye className="h-3.5 w-3.5" aria-hidden="true" />
-              Annotated Text
+              <span>Text</span>
             </button>
             <button
               type="button"
+              aria-pressed={viewMode === 'scan'}
               onClick={() => setViewMode('scan')}
-              className={`inline-flex items-center gap-1 rounded px-2.5 py-1 text-xs font-medium ${
-                viewMode === 'scan'
-                  ? 'bg-[var(--bg-surface)] text-[var(--ink-primary)]'
-                  : 'text-[var(--ink-secondary)]'
+              className={`relative z-10 inline-flex h-7 items-center justify-center gap-1 rounded-[var(--radius-inner)] px-2.5 text-xs font-medium ${
+                viewMode === 'scan' ? 'text-[var(--ink-primary)]' : 'text-[var(--ink-secondary)]'
               }`}
             >
               <FileImage className="h-3.5 w-3.5" aria-hidden="true" />
-              Original Scan
+              <span>Scan</span>
             </button>
           </div>
         )}
       </div>
 
-      {/* PII Banner when Shield is Active */}
+      {/* Neutral Privacy Shield Notice */}
       {piiMasked && analysis.piiEntities.length > 0 && (
         <div
           data-testid="pii-banner"
-          className="flex items-center gap-2 border-b border-[var(--accent-border)] bg-[var(--accent-tint)] px-4 py-2 text-xs text-[var(--accent)]"
+          className="flex items-center gap-2 border-b border-[var(--border-hairline)] bg-[var(--bg-subtle)] px-4 py-2 text-xs text-[var(--ink-primary)]"
         >
-          <ShieldCheck className="h-4 w-4 shrink-0" aria-hidden="true" />
+          <ShieldCheck className="h-4 w-4 shrink-0 text-[var(--accent)]" aria-hidden="true" />
           <span>
-            <strong>Privacy Shield active:</strong> {analysis.piiEntities.length} personal
-            identifier(s) (
+            <strong className="font-semibold">Privacy Shield active:</strong>{' '}
+            {analysis.piiEntities.length} identifier(s) (
             {Array.from(new Set(analysis.piiEntities.map((p) => p.label))).join(', ')}) masked
             locally.
           </span>
         </div>
       )}
 
-      {/* Document Body */}
+      {/* Readable Source Document Body (DM Sans 14.5px prose, mono only on PII mask tokens) */}
       <div
         ref={containerRef}
         data-testid="annotated-document-body"
@@ -191,19 +211,19 @@ export function DocumentViewer({
         {viewMode === 'scan' && analysis.sourcePreviewUrl ? (
           <div className="space-y-3">
             <p className="text-xs text-[var(--ink-secondary)]">
-              Original uploaded document preview
+              Original document scan
               {analysis.telemetry.ocrConfidence
-                ? ` · Extracted via Tesseract LSTM OCR (${analysis.telemetry.ocrConfidence}% confidence in ${analysis.telemetry.ocrMs} ms)`
+                ? ` · Tesseract LSTM OCR (${analysis.telemetry.ocrConfidence}% confidence in ${analysis.telemetry.ocrMs} ms)`
                 : ''}
             </p>
             <img
               src={analysis.sourcePreviewUrl}
               alt="Uploaded document scan preview"
-              className="w-full rounded border border-[var(--border-hairline)]"
+              className="w-full rounded-[var(--radius-inner)] border border-[var(--border-hairline)]"
             />
           </div>
         ) : (
-          <div className="whitespace-pre-wrap font-mono-tabular text-[13px] leading-[1.75] text-[var(--ink-primary)]">
+          <div className="doc-prose whitespace-pre-wrap text-[var(--ink-primary)]">
             {segments.map((seg) => {
               if (seg.isPii) {
                 return (
@@ -225,7 +245,7 @@ export function DocumentViewer({
                     data-flag-id={seg.flag.id}
                     onClick={() => onSelectFlag(seg.flag!.id)}
                     title={`${seg.flag.title} — click to inspect`}
-                    className={`inline text-left font-mono-tabular text-[13px] leading-[1.75] text-[var(--ink-primary)] ${highlightClass(
+                    className={`doc-prose inline text-left text-[var(--ink-primary)] ${highlightClass(
                       seg.flag.severity
                     )} ${isActive ? 'doc-highlight-active' : ''}`}
                   >
@@ -239,70 +259,88 @@ export function DocumentViewer({
         )}
       </div>
 
-      {/* Collapsible On-Device AI Telemetry Footer */}
+      {/* Interruptible CSS Grid On-Device AI Telemetry Accordion */}
       <div className="border-t border-[var(--border-hairline)] bg-[var(--bg-canvas)]/70 px-4 py-2.5">
         <button
           type="button"
+          aria-expanded={showTelemetry}
+          aria-controls="telemetry-panel"
           onClick={() => setShowTelemetry((v) => !v)}
           data-testid="telemetry-toggle"
-          className="flex w-full items-center justify-between text-xs font-medium text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
+          className="flex w-full items-center justify-between py-0.5 text-xs font-medium text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
         >
           <span className="inline-flex items-center gap-1.5">
             <Cpu className="h-3.5 w-3.5 text-[var(--accent)]" aria-hidden="true" />
             <span>
-              On-Device AI Audit Trace ({analysis.telemetry.engineMode === 'on-device-neural' ? 'Transformers.js Neural' : 'Local Hybrid'})
+              On-Device AI Audit Trace (
+              {analysis.telemetry.engineMode === 'on-device-neural'
+                ? 'Transformers.js Neural'
+                : 'Local Hybrid'}
+              )
             </span>
           </span>
-          {showTelemetry ? (
-            <ChevronUp className="h-3.5 w-3.5" aria-hidden="true" />
-          ) : (
-            <ChevronDown className="h-3.5 w-3.5" aria-hidden="true" />
-          )}
+          <ChevronDown
+            className="h-3.5 w-3.5 shrink-0"
+            aria-hidden="true"
+            style={{
+              transform: showTelemetry ? 'rotate(180deg)' : 'rotate(0deg)',
+              transition: 'transform 200ms var(--ease-out)',
+            }}
+          />
         </button>
 
-        {showTelemetry && (
-          <dl
-            data-testid="telemetry-details"
-            className="mt-2.5 grid grid-cols-2 gap-x-4 gap-y-1.5 border-t border-[var(--border-hairline)] pt-2.5 font-mono-tabular text-[11px] sm:grid-cols-3"
-          >
-            <div>
-              <dt className="text-[var(--ink-muted)]">Embeddings Model</dt>
-              <dd className="truncate font-medium text-[var(--ink-primary)]">
-                {analysis.telemetry.embeddingModel}
-              </dd>
-            </div>
-            <div>
-              <dt className="text-[var(--ink-muted)]">Zero-Shot NLI</dt>
-              <dd className="truncate font-medium text-[var(--ink-primary)]">
-                {analysis.telemetry.nliModel}
-              </dd>
-            </div>
-            <div>
-              <dt className="text-[var(--ink-muted)]">Vectors Computed</dt>
-              <dd className="font-medium text-[var(--ink-primary)]">
-                {analysis.telemetry.clausesEmbedded} × {analysis.telemetry.embeddingDims}d
-              </dd>
-            </div>
-            <div>
-              <dt className="text-[var(--ink-muted)]">NLI Verifications</dt>
-              <dd className="font-medium text-[var(--ink-primary)]">
-                {analysis.telemetry.nliInferences} clauses
-              </dd>
-            </div>
-            <div>
-              <dt className="text-[var(--ink-muted)]">Inference Time</dt>
-              <dd className="font-medium text-[var(--ink-primary)]">
-                {(analysis.telemetry.totalAnalysisMs / 1000).toFixed(2)}s ({analysis.telemetry.deviceBackend})
-              </dd>
-            </div>
-            <div>
-              <dt className="text-[var(--ink-muted)]">Data Uploaded</dt>
-              <dd className="font-semibold text-[var(--accent)]">
-                {analysis.telemetry.networkBytesUploaded} bytes
-              </dd>
-            </div>
-          </dl>
-        )}
+        <div id="telemetry-panel" className="accordion-grid" data-open={showTelemetry}>
+          <div className="accordion-inner">
+            <dl
+              data-testid="telemetry-details"
+              className="mt-2.5 grid grid-cols-2 gap-x-4 gap-y-2 border-t border-[var(--border-hairline)] pt-2.5 text-[11px] sm:grid-cols-3"
+            >
+              <div className="min-w-0">
+                <dt className="text-[var(--ink-muted)]">Embeddings model</dt>
+                <dd
+                  title={analysis.telemetry.embeddingModel}
+                  className="type-code truncate font-medium text-[var(--ink-primary)]"
+                >
+                  {analysis.telemetry.embeddingModel}
+                </dd>
+              </div>
+              <div className="min-w-0">
+                <dt className="text-[var(--ink-muted)]">Zero-shot NLI</dt>
+                <dd
+                  title={analysis.telemetry.nliModel}
+                  className="type-code truncate font-medium text-[var(--ink-primary)]"
+                >
+                  {analysis.telemetry.nliModel}
+                </dd>
+              </div>
+              <div>
+                <dt className="text-[var(--ink-muted)]">Vectors computed</dt>
+                <dd className="type-code font-medium text-[var(--ink-primary)]">
+                  {analysis.telemetry.clausesEmbedded} × {analysis.telemetry.embeddingDims}d
+                </dd>
+              </div>
+              <div>
+                <dt className="text-[var(--ink-muted)]">NLI verifications</dt>
+                <dd className="tabular-nums font-medium text-[var(--ink-primary)]">
+                  {analysis.telemetry.nliInferences} clauses
+                </dd>
+              </div>
+              <div>
+                <dt className="text-[var(--ink-muted)]">Inference time</dt>
+                <dd className="type-code font-medium text-[var(--ink-primary)]">
+                  {(analysis.telemetry.totalAnalysisMs / 1000).toFixed(2)}s (
+                  {analysis.telemetry.deviceBackend})
+                </dd>
+              </div>
+              <div>
+                <dt className="text-[var(--ink-muted)]">Data uploaded</dt>
+                <dd className="type-code font-semibold text-[var(--accent)]">
+                  {analysis.telemetry.networkBytesUploaded} bytes
+                </dd>
+              </div>
+            </dl>
+          </div>
+        </div>
       </div>
     </section>
   );

@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import {
   AlertOctagon,
   AlertTriangle,
@@ -29,6 +29,7 @@ import {
 } from '../types/analysis';
 
 type WorkbenchTab = 'summary' | 'flags' | 'actions' | 'letter';
+const TAB_ORDER: WorkbenchTab[] = ['summary', 'flags', 'actions', 'letter'];
 
 interface DefenseWorkbenchProps {
   analysis: AnalysisResult;
@@ -44,6 +45,7 @@ interface DefenseWorkbenchProps {
   onToggleActionDone: (actionId: string) => void;
   onUpdateMetadata: (patch: Partial<DocumentMetadata>) => void;
   onAskQuestion: (question: string) => void;
+  onNotify: (message: string) => void;
 }
 
 export function DefenseWorkbench({
@@ -60,12 +62,14 @@ export function DefenseWorkbench({
   onToggleActionDone,
   onUpdateMetadata,
   onAskQuestion,
+  onNotify,
 }: DefenseWorkbenchProps) {
   const [activeTab, setActiveTab] = useState<WorkbenchTab>('summary');
   const [copied, setCopied] = useState(false);
   const [customLetterOverride, setCustomLetterOverride] = useState<string | null>(null);
   const [isPolishing, setIsPolishing] = useState(false);
   const [questionInput, setQuestionInput] = useState('');
+  const tabRefs = useRef<Partial<Record<WorkbenchTab, HTMLButtonElement | null>>>({});
 
   const langMeta = SUPPORTED_LANGUAGES.find((l) => l.code === language) ?? SUPPORTED_LANGUAGES[0];
 
@@ -79,10 +83,34 @@ export function DefenseWorkbench({
   const criticalCount = analysis.flags.filter((f) => f.severity === 'critical').length;
   const completedActions = analysis.actions.filter((a) => a.completed).length;
 
+  const handleTabKeyDown = (e: KeyboardEvent<HTMLButtonElement>, current: WorkbenchTab) => {
+    const idx = TAB_ORDER.indexOf(current);
+    const isRtl = langMeta.dir === 'rtl' && activeTab !== 'letter';
+    let nextIdx: number | null = null;
+
+    if (e.key === 'ArrowRight') {
+      nextIdx = (idx + (isRtl ? TAB_ORDER.length - 1 : 1)) % TAB_ORDER.length;
+    } else if (e.key === 'ArrowLeft') {
+      nextIdx = (idx + (isRtl ? 1 : TAB_ORDER.length - 1)) % TAB_ORDER.length;
+    } else if (e.key === 'Home') {
+      nextIdx = 0;
+    } else if (e.key === 'End') {
+      nextIdx = TAB_ORDER.length - 1;
+    }
+
+    if (nextIdx !== null) {
+      e.preventDefault();
+      const nextTab = TAB_ORDER[nextIdx];
+      setActiveTab(nextTab);
+      tabRefs.current[nextTab]?.focus();
+    }
+  };
+
   const handleCopyLetter = async () => {
     await navigator.clipboard.writeText(letterText);
     setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
+    onNotify('Dispute letter copied to clipboard.');
+    window.setTimeout(() => setCopied(false), 2000);
   };
 
   const handleDownloadTxt = () => {
@@ -93,6 +121,7 @@ export function DefenseWorkbench({
     a.download = `ClearRights-Dispute-Letter-${analysis.metadata.accountOrCaseId}.txt`;
     a.click();
     URL.revokeObjectURL(url);
+    onNotify('Dispute letter downloaded as .txt.');
   };
 
   const handleDownloadIcs = (title: string, detail: string, days: number) => {
@@ -104,6 +133,7 @@ export function DefenseWorkbench({
     a.download = `clearrights-deadline-${days}d.ics`;
     a.click();
     URL.revokeObjectURL(url);
+    onNotify(`Calendar reminder downloaded (${days}-day window).`);
   };
 
   const handlePolishWithByok = async () => {
@@ -112,6 +142,7 @@ export function DefenseWorkbench({
     try {
       const polished = await polishLetterWithByok(byok, letterText);
       setCustomLetterOverride(polished);
+      onNotify('Dispute letter refined with BYOK.');
     } finally {
       setIsPolishing(false);
     }
@@ -121,6 +152,13 @@ export function DefenseWorkbench({
     if (!questionInput.trim() || isAsking) return;
     onAskQuestion(questionInput.trim());
     setQuestionInput('');
+  };
+
+  const handleQaKeyDown = (e: KeyboardEvent<HTMLInputElement>) => {
+    if (e.key !== 'Enter') return;
+    if (e.nativeEvent.isComposing || e.keyCode === 229) return;
+    e.preventDefault();
+    handleAskSubmit();
   };
 
   const displayHeadline = translated?.summaryHeadline ?? analysis.summaryHeadline;
@@ -145,47 +183,54 @@ export function DefenseWorkbench({
             'When is my Fair Hearing deadline?',
           ];
 
+  const tabs = [
+    { id: 'summary' as const, label: 'Plain Summary', icon: FileCheck2 },
+    { id: 'flags' as const, label: `Red Flags (${analysis.flags.length})`, icon: AlertOctagon },
+    {
+      id: 'actions' as const,
+      label: `Action Plan (${completedActions}/${analysis.actions.length})`,
+      icon: ListChecks,
+    },
+    { id: 'letter' as const, label: 'Dispute Letter', icon: Send },
+  ];
+
   return (
     <section
       aria-label="Defense workbench"
-      className="flex flex-col rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-surface)]"
+      className="flex flex-col overflow-hidden rounded-[var(--radius-outer)] border border-[var(--border-hairline)] bg-[var(--bg-surface)]"
     >
-      {/* Tab Bar */}
+      {/* WAI-ARIA Keyboard Tab Bar */}
       <div
         role="tablist"
         aria-label="Analysis views"
         className="no-print flex flex-wrap border-b border-[var(--border-hairline)] px-3 pt-2"
       >
-        {(
-          [
-            { id: 'summary', label: 'Plain Summary', icon: FileCheck2 },
-            { id: 'flags', label: `Red Flags (${analysis.flags.length})`, icon: AlertOctagon },
-            {
-              id: 'actions',
-              label: `Action Plan (${completedActions}/${analysis.actions.length})`,
-              icon: ListChecks,
-            },
-            { id: 'letter', label: 'Dispute Letter', icon: Send },
-          ] as const
-        ).map((tab) => {
+        {tabs.map((tab) => {
           const Icon = tab.icon;
           const selected = activeTab === tab.id;
           return (
             <button
               key={tab.id}
+              ref={(el) => {
+                tabRefs.current[tab.id] = el;
+              }}
+              id={`tab-${tab.id}`}
               role="tab"
               type="button"
+              tabIndex={selected ? 0 : -1}
               aria-selected={selected}
+              aria-controls={`panel-${tab.id}`}
               data-testid={`tab-${tab.id}`}
               onClick={() => setActiveTab(tab.id)}
-              className={`-mb-px inline-flex items-center gap-1.5 border-b-2 px-3.5 py-2.5 text-xs font-semibold ${
+              onKeyDown={(e) => handleTabKeyDown(e, tab.id)}
+              className={`-mb-px inline-flex h-10 items-center gap-1.5 border-b-2 px-3.5 text-xs font-semibold sm:h-9 ${
                 selected
                   ? 'border-[var(--accent)] text-[var(--accent)]'
                   : 'border-transparent text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]'
               }`}
             >
               <Icon className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>{tab.label}</span>
+              <span className="tabular-nums">{tab.label}</span>
             </button>
           );
         })}
@@ -196,7 +241,7 @@ export function DefenseWorkbench({
         <div
           dir={langMeta.dir}
           data-testid="translation-status-banner"
-          className="no-print flex items-center justify-between gap-2 border-b border-[var(--border-hairline)] bg-[var(--bg-subtle)] px-4 py-2 text-xs text-[var(--ink-secondary)]"
+          className="no-print flex items-center justify-between gap-2 border-b border-[var(--border-hairline)] bg-[var(--bg-subtle)] px-5 py-2 text-xs text-[var(--ink-secondary)]"
         >
           <span className="inline-flex items-center gap-1.5">
             <Globe className="h-3.5 w-3.5 text-[var(--accent)]" aria-hidden="true" />
@@ -204,26 +249,30 @@ export function DefenseWorkbench({
               <span>Translating into {langMeta.nativeLabel} on-device...</span>
             ) : translated ? (
               <span>
-                Showing <strong>{langMeta.nativeLabel}</strong>
-                {langMeta.dir === 'rtl' ? ' (RTL layout)' : ''} · {translated.modelId}
+                Showing <strong className="font-semibold text-[var(--ink-primary)]">{langMeta.nativeLabel}</strong>
+                {langMeta.dir === 'rtl' ? ' (RTL)' : ''} ·{' '}
+                <span className="type-code text-[11px]">{translated.modelId}</span>
               </span>
             ) : null}
           </span>
         </div>
       )}
 
-      {/* Tab Content */}
+      {/* Active Tab Panel */}
       <div
+        id={`panel-${activeTab}`}
+        role="tabpanel"
+        aria-labelledby={`tab-${activeTab}`}
         dir={activeTab === 'letter' ? 'ltr' : langMeta.dir}
-        className="flex-1 overflow-y-auto p-5"
+        className="flex-1 overflow-y-auto px-5 py-6"
       >
         {/* ================= TAB 1: SUMMARY ================= */}
         {activeTab === 'summary' && (
-          <div className="space-y-6" data-testid="summary-panel">
-            {/* Domain & Metrics Strip */}
-            <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-              <div className="rounded-md border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-3">
-                <div className="text-xs font-medium text-[var(--ink-secondary)]">
+          <div data-testid="summary-panel">
+            {/* Unified Rule-Separated Metric Ledger (No nested stat boxes; clear primary/secondary hierarchy) */}
+            <div className="grid grid-cols-2 gap-y-4 border-y border-[var(--border-hairline)] py-4 sm:grid-cols-4 sm:divide-x sm:divide-[var(--border-hairline)]">
+              <div className="sm:pr-4">
+                <div className="text-xs text-[var(--ink-secondary)]">
                   {analysis.domain === 'medical'
                     ? 'Disputable charges'
                     : analysis.domain === 'lease'
@@ -232,7 +281,7 @@ export function DefenseWorkbench({
                 </div>
                 <div
                   data-testid="headline-impact-metric"
-                  className="mt-1 tabular-nums text-2xl font-bold tracking-tight text-[var(--critical-ink)]"
+                  className="mt-1 tabular-nums text-3xl font-bold leading-none tracking-tight text-[var(--critical-ink)]"
                 >
                   {analysis.domain === 'medical'
                     ? `$${analysis.totalDisputableUsd.toLocaleString('en-US')}`
@@ -244,94 +293,89 @@ export function DefenseWorkbench({
                 </div>
               </div>
 
-              <div className="rounded-md border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-3">
-                <div className="text-xs font-medium text-[var(--ink-secondary)]">
-                  Findings audited
-                </div>
-                <div className="mt-1 tabular-nums text-2xl font-bold tracking-tight text-[var(--ink-primary)]">
+              <div className="sm:px-4">
+                <div className="text-xs text-[var(--ink-secondary)]">Findings audited</div>
+                <div className="mt-1.5 tabular-nums text-xl font-semibold leading-none tracking-tight text-[var(--ink-primary)]">
                   {analysis.flags.length}
                 </div>
               </div>
 
-              <div className="rounded-md border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-3">
-                <div className="text-xs font-medium text-[var(--ink-secondary)]">
-                  Reading level
-                </div>
-                <div className="mt-1 tabular-nums text-2xl font-bold tracking-tight text-[var(--accent)]">
-                  G{Math.round(analysis.originalReadingGrade)} → G{Math.round(analysis.plainReadingGrade)}
+              <div className="sm:px-4">
+                <div className="text-xs text-[var(--ink-secondary)]">Reading level</div>
+                <div className="mt-1.5 tabular-nums text-xl font-semibold leading-none tracking-tight text-[var(--accent)]">
+                  G{Math.round(analysis.originalReadingGrade)} → G
+                  {Math.round(analysis.plainReadingGrade)}
                 </div>
               </div>
 
-              <div className="rounded-md border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-3">
-                <div className="text-xs font-medium text-[var(--ink-secondary)]">
-                  Domain confidence
-                </div>
-                <div className="mt-1 tabular-nums text-2xl font-bold tracking-tight text-[var(--ink-primary)]">
+              <div className="sm:pl-4">
+                <div className="text-xs text-[var(--ink-secondary)]">Domain match</div>
+                <div className="mt-1.5 tabular-nums text-xl font-semibold leading-none tracking-tight text-[var(--ink-primary)]">
                   {Math.round(analysis.domainConfidence * 100)}%
                 </div>
               </div>
             </div>
 
-            {/* Plain-Language Brief */}
-            <div>
-              <h3 className="font-serif-editorial text-2xl font-semibold leading-snug text-[var(--ink-primary)]">
+            {/* Plain-Language Brief — Hairline-divided rows, zero nested cards */}
+            <div className="mt-6">
+              <h3 className="text-xl font-semibold leading-snug tracking-tight text-[var(--ink-primary)]">
                 {displayHeadline}
               </h3>
 
-              <ul className="mt-4 space-y-3">
+              <ol className="mt-4 divide-y divide-[var(--border-hairline)] border-t border-[var(--border-hairline)]">
                 {displayBullets.map((bullet, idx) => (
                   <li
                     key={idx}
-                    className="flex gap-3 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-canvas)]/55 p-3.5 text-sm leading-relaxed text-[var(--ink-primary)]"
+                    className="flex gap-3 py-3.5 text-sm leading-relaxed text-[var(--ink-primary)]"
                   >
-                    <span className="mt-0.5 font-mono-tabular text-xs font-semibold text-[var(--accent)]">
+                    <span className="mt-0.5 tabular-nums text-xs font-semibold text-[var(--accent)]">
                       {idx + 1}.
                     </span>
                     <span>{bullet}</span>
                   </li>
                 ))}
-              </ul>
+              </ol>
             </div>
 
-            <div className="flex flex-wrap gap-2.5 pt-1">
+            <div className="mt-5 flex flex-wrap gap-2.5">
               <button
                 type="button"
                 onClick={() => setActiveTab('flags')}
-                className="inline-flex h-9 items-center gap-1.5 rounded-md bg-[var(--accent)] px-4 text-xs font-semibold text-white hover:bg-[var(--accent-hover)]"
+                className="btn-tactile btn-primary-hover inline-flex h-10 items-center gap-1.5 rounded-[var(--radius-control)] bg-[var(--accent)] px-4 text-xs font-semibold text-white sm:h-9"
               >
                 Inspect {analysis.flags.length} Flagged Clauses
               </button>
               <button
                 type="button"
                 onClick={() => setActiveTab('letter')}
-                className="inline-flex h-9 items-center gap-1.5 rounded-md border border-[var(--border-strong)] bg-[var(--bg-surface)] px-4 text-xs font-semibold text-[var(--ink-primary)] hover:bg-[var(--bg-subtle)]"
+                className="btn-tactile btn-outline-hover inline-flex h-10 items-center gap-1.5 rounded-[var(--radius-control)] border border-[var(--border-strong)] bg-[var(--bg-surface)] px-4 text-xs font-semibold text-[var(--ink-primary)] sm:h-9"
               >
                 Open Ready-to-Send Dispute Letter
               </button>
             </div>
 
-            {/* On-Device Vector RAG Q&A */}
-            <div className="border-t border-[var(--border-hairline)] pt-5" dir="ltr">
+            {/* Local Vector RAG Q&A */}
+            <div className="mt-8 border-t border-[var(--border-hairline)] pt-6" dir="ltr">
               <div className="flex items-center justify-between gap-2">
-                <div className="flex items-center gap-1.5 text-xs font-semibold text-[var(--ink-primary)]">
-                  <MessageSquare className="h-3.5 w-3.5 text-[var(--accent)]" aria-hidden="true" />
-                  <span>Ask About This Document</span>
+                <div className="flex items-center gap-1.5 text-sm font-semibold text-[var(--ink-primary)]">
+                  <MessageSquare className="h-4 w-4 text-[var(--accent)]" aria-hidden="true" />
+                  <span>Ask about this document</span>
                 </div>
-                <span className="font-mono-tabular text-[11px] text-[var(--ink-muted)]">
+                <span className="text-xs text-[var(--ink-muted)]">
                   {byok.enabled && byok.apiKey
                     ? `BYOK ${byok.provider.toUpperCase()} (PII redacted)`
                     : 'Local MiniLM Vector RAG'}
                 </span>
               </div>
 
-              <div className="mt-2.5 flex flex-wrap gap-1.5">
+              <div className="mt-3 flex flex-wrap gap-2">
                 {suggestedQuestions.map((q) => (
                   <button
                     key={q}
                     type="button"
                     disabled={isAsking}
                     onClick={() => onAskQuestion(q)}
-                    className="rounded-md border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2.5 py-1 text-xs text-[var(--ink-secondary)] hover:border-[var(--accent)] hover:text-[var(--ink-primary)]"
+                    className="btn-tactile btn-outline-hover rounded-[var(--radius-control)] border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2.5 py-1.5 text-xs text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
                   >
                     {q}
                   </button>
@@ -348,38 +392,38 @@ export function DefenseWorkbench({
                   type="text"
                   value={questionInput}
                   onChange={(e) => setQuestionInput(e.target.value)}
-                  onKeyDown={(e) => e.key === 'Enter' && handleAskSubmit()}
+                  onKeyDown={handleQaKeyDown}
                   placeholder="Ask about a charge, clause, or deadline..."
-                  className="h-9 flex-1 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 text-xs text-[var(--ink-primary)]"
+                  className="h-10 flex-1 rounded-[var(--radius-control)] border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 text-sm text-[var(--ink-primary)] sm:h-9 sm:text-xs"
                 />
                 <button
                   type="button"
                   disabled={isAsking || !questionInput.trim()}
                   onClick={handleAskSubmit}
                   data-testid="qa-submit-btn"
-                  className="inline-flex h-9 items-center gap-1.5 rounded-md bg-[var(--accent)] px-3.5 text-xs font-medium text-white hover:bg-[var(--accent-hover)] disabled:opacity-50"
+                  className="btn-tactile btn-primary-hover inline-flex h-10 items-center gap-1.5 rounded-[var(--radius-control)] bg-[var(--accent)] px-4 text-xs font-semibold text-white disabled:opacity-50 sm:h-9"
                 >
-                  Ask
+                  {isAsking ? 'Searching...' : 'Ask'}
                 </button>
               </div>
 
               {qaHistory.length > 0 && (
-                <div className="mt-3 space-y-2.5" data-testid="qa-history">
+                <div
+                  className="mt-4 divide-y divide-[var(--border-hairline)] border-t border-[var(--border-hairline)]"
+                  data-testid="qa-history"
+                >
                   {qaHistory.map((item) => (
-                    <div
-                      key={item.id}
-                      className="rounded-md border border-[var(--border-hairline)] bg-[var(--bg-canvas)]/70 p-3 text-xs"
-                    >
+                    <div key={item.id} className="py-3.5 text-xs">
                       <div className="font-semibold text-[var(--ink-primary)]">
-                        Q: {item.question}
+                        {item.question}
                       </div>
-                      <p className="mt-1.5 leading-relaxed text-[var(--ink-secondary)]">
+                      <p className="mt-1.5 text-[13px] leading-relaxed text-[var(--ink-secondary)]">
                         {item.answer}
                       </p>
                       {item.citations[0] && (
-                        <div className="mt-2 border-t border-[var(--border-hairline)] pt-1.5 font-mono-tabular text-[11px] text-[var(--ink-muted)]">
-                          Matched clause (cosine {item.citations[0].score}): &ldquo;
-                          {item.citations[0].quote.slice(0, 120)}
+                        <div className="mt-2 border-l-2 border-[var(--border-strong)] pl-2.5 text-[11px] text-[var(--ink-muted)]">
+                          Matched clause (<span className="type-code">cosine {item.citations[0].score}</span>):{' '}
+                          &ldquo;{item.citations[0].quote.slice(0, 120)}
                           {item.citations[0].quote.length > 120 ? '...' : ''}&rdquo;
                         </div>
                       )}
@@ -391,58 +435,71 @@ export function DefenseWorkbench({
           </div>
         )}
 
-        {/* ================= TAB 2: RED FLAGS ================= */}
+        {/* ================= TAB 2: RED FLAGS (Zero Nested Cards) ================= */}
         {activeTab === 'flags' && (
-          <div className="space-y-3.5" data-testid="flags-panel">
+          <div
+            className="-mx-5 -my-6 divide-y divide-[var(--border-hairline)]"
+            data-testid="flags-panel"
+          >
             {analysis.flags.map((flag) => {
               const tFlag = translated?.flags[flag.id];
               const isActive = flag.id === activeFlagId;
-              const sevStyles =
+              const sevMeta =
                 flag.severity === 'critical'
                   ? {
-                      badge: 'bg-[var(--critical-bg)] text-[var(--critical-ink)] border-[var(--critical-border)]',
-                      icon: <AlertOctagon className="h-4 w-4 text-[var(--critical-ink)]" aria-hidden="true" />,
+                      icon: (
+                        <AlertOctagon
+                          className="h-4 w-4 text-[var(--critical-ink)]"
+                          aria-hidden="true"
+                        />
+                      ),
+                      textTone: 'text-[var(--critical-ink)]',
                       label: 'Critical',
                     }
                   : flag.severity === 'caution'
                     ? {
-                        badge: 'bg-[var(--caution-bg)] text-[var(--caution-ink)] border-[var(--caution-border)]',
-                        icon: <AlertTriangle className="h-4 w-4 text-[var(--caution-ink)]" aria-hidden="true" />,
+                        icon: (
+                          <AlertTriangle
+                            className="h-4 w-4 text-[var(--caution-ink)]"
+                            aria-hidden="true"
+                          />
+                        ),
+                        textTone: 'text-[var(--caution-ink)]',
                         label: 'Caution',
                       }
                     : {
-                        badge: 'bg-[var(--accent-tint)] text-[var(--accent)] border-[var(--accent-border)]',
-                        icon: <ShieldCheck className="h-4 w-4 text-[var(--accent)]" aria-hidden="true" />,
-                        label: 'Protected Right',
+                        icon: (
+                          <ShieldCheck className="h-4 w-4 text-[var(--accent)]" aria-hidden="true" />
+                        ),
+                        textTone: 'text-[var(--accent)]',
+                        label: 'Protected right',
                       };
 
               return (
                 <article
                   key={flag.id}
                   data-testid={`flag-card-${flag.ruleId}`}
-                  className={`rounded-lg border p-4 transition-colors ${
+                  className={`px-5 py-5 transition-colors duration-150 ${
                     isActive
-                      ? 'border-[var(--accent)] bg-[var(--accent-tint)]/35'
-                      : 'border-[var(--border-hairline)] bg-[var(--bg-surface)] hover:border-[var(--border-strong)]'
+                      ? 'bg-[var(--bg-canvas)]/75 shadow-[inset_3px_0_0_var(--accent)]'
+                      : 'bg-[var(--bg-surface)]'
                   }`}
                 >
-                  <div className="flex flex-wrap items-start justify-between gap-2">
+                  <div className="flex flex-wrap items-start justify-between gap-3">
                     <button
                       type="button"
                       onClick={() => onSelectFlag(flag.id)}
                       className="flex items-start gap-2.5 text-left"
                     >
-                      <span className="mt-0.5 shrink-0">{sevStyles.icon}</span>
+                      <span className="mt-0.5 shrink-0">{sevMeta.icon}</span>
                       <div>
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span
-                            className={`rounded border px-2 py-0.5 text-[11px] font-semibold ${sevStyles.badge}`}
-                          >
-                            {sevStyles.label}
+                        <div className="flex flex-wrap items-center gap-2 text-xs">
+                          <span className={`font-semibold ${sevMeta.textTone}`}>
+                            {sevMeta.label}
                           </span>
-                          <span className="text-xs text-[var(--ink-muted)]">{flag.category}</span>
+                          <span className="text-[var(--ink-muted)]">· {flag.category}</span>
                         </div>
-                        <h3 className="mt-1 text-sm font-semibold text-[var(--ink-primary)]">
+                        <h3 className="mt-1 text-[15px] font-semibold leading-snug text-[var(--ink-primary)]">
                           {tFlag?.title ?? flag.title}
                         </h3>
                       </div>
@@ -450,19 +507,20 @@ export function DefenseWorkbench({
 
                     <div className="flex items-center gap-2">
                       {flag.estimatedImpactUsd && (
-                        <span className="rounded bg-[var(--critical-bg)] px-2 py-0.5 tabular-nums text-xs font-semibold text-[var(--critical-ink)]">
+                        <span className="rounded-[var(--radius-inner)] border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5 py-0.5 tabular-nums text-xs font-bold text-[var(--critical-ink)]">
                           ${flag.estimatedImpactUsd.toLocaleString('en-US')}
                         </span>
                       )}
                       {flag.deadlineDays && (
-                        <span className="rounded bg-[var(--caution-bg)] px-2 py-0.5 tabular-nums text-xs font-semibold text-[var(--caution-ink)]">
-                          {flag.deadlineDays}d window
+                        <span className="rounded-[var(--radius-inner)] border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5 py-0.5 tabular-nums text-xs font-semibold text-[var(--caution-ink)]">
+                          {flag.deadlineDays}-day window
                         </span>
                       )}
                     </div>
                   </div>
 
-                  <blockquote className="mt-3 rounded border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 py-2 font-mono-tabular text-xs text-[var(--ink-secondary)]">
+                  {/* Unboxed typographic quote instead of nested bordered card */}
+                  <blockquote className="mt-3 border-l-2 border-[var(--border-strong)] pl-3 text-[13px] leading-relaxed text-[var(--ink-secondary)]">
                     &ldquo;{flag.quotedText}&rdquo;
                   </blockquote>
 
@@ -470,32 +528,36 @@ export function DefenseWorkbench({
                     {tFlag?.plainExplanation ?? flag.plainExplanation}
                   </p>
 
-                  <div className="mt-3 space-y-1.5 border-t border-[var(--border-hairline)] pt-2.5 text-xs">
+                  <div className="mt-3 space-y-1 text-xs leading-relaxed">
                     <div className="text-[var(--ink-secondary)]">
-                      <strong className="text-[var(--ink-primary)]">Legal Basis:</strong>{' '}
+                      <strong className="font-semibold text-[var(--ink-primary)]">
+                        Legal basis:
+                      </strong>{' '}
                       {flag.statutoryCitation}
                     </div>
                     <div className="text-[var(--ink-secondary)]">
-                      <strong className="text-[var(--ink-primary)]">Next Step:</strong>{' '}
+                      <strong className="font-semibold text-[var(--ink-primary)]">
+                        Next step:
+                      </strong>{' '}
                       {tFlag?.recommendedAction ?? flag.recommendedAction}
                     </div>
                   </div>
 
                   <div
                     dir="ltr"
-                    className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border-hairline)] pt-2.5"
+                    className="mt-3.5 flex flex-wrap items-center justify-between gap-2 pt-2 text-xs"
                   >
-                    <span className="font-mono-tabular text-[11px] text-[var(--ink-muted)]">
-                      MiniLM cosine {flag.semanticScore.toFixed(2)} · DeBERTa NLI{' '}
-                      {flag.nliScore.toFixed(2)}
+                    <span className="tabular-nums text-[11px] text-[var(--ink-muted)]">
+                      MiniLM cosine <span className="type-code">{flag.semanticScore.toFixed(2)}</span>{' '}
+                      · DeBERTa NLI <span className="type-code">{flag.nliScore.toFixed(2)}</span>
                     </span>
 
-                    <label className="inline-flex cursor-pointer items-center gap-1.5 text-xs font-medium text-[var(--ink-primary)]">
+                    <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-medium text-[var(--ink-primary)]">
                       <input
                         type="checkbox"
                         checked={flag.includedInLetter}
                         onChange={() => onToggleFlagInLetter(flag.id)}
-                        className="h-3.5 w-3.5 accent-[var(--accent)]"
+                        className="h-4 w-4 accent-[var(--accent)]"
                       />
                       Include in dispute letter
                     </label>
@@ -506,41 +568,40 @@ export function DefenseWorkbench({
           </div>
         )}
 
-        {/* ================= TAB 3: ACTION PLAN ================= */}
+        {/* ================= TAB 3: ACTION PLAN (Hairline Checklist) ================= */}
         {activeTab === 'actions' && (
-          <div className="space-y-4" data-testid="actions-panel">
-            <div className="flex items-center justify-between">
+          <div data-testid="actions-panel">
+            <div className="flex items-baseline justify-between gap-3">
               <div>
-                <h3 className="font-serif-editorial text-xl font-semibold text-[var(--ink-primary)]">
-                  Step-by-Step Defense Checklist
+                <h3 className="text-lg font-semibold tracking-tight text-[var(--ink-primary)]">
+                  Step-by-step defense checklist
                 </h3>
-                <p className="text-xs text-[var(--ink-secondary)]">
+                <p className="mt-0.5 text-xs text-[var(--ink-secondary)]">
                   Follow these ordered steps to protect your rights and build a written paper trail.
                 </p>
               </div>
-              <span className="font-mono-tabular text-xs font-semibold text-[var(--accent)]">
-                {completedActions}/{analysis.actions.length} done
+              <span className="tabular-nums text-xs font-semibold text-[var(--accent)]">
+                {completedActions}/{analysis.actions.length} completed
               </span>
             </div>
 
-            <div className="space-y-2.5">
+            <ol className="mt-5 -mx-5 divide-y divide-[var(--border-hairline)] border-t border-[var(--border-hairline)]">
               {analysis.actions.map((step) => {
                 const tStep = translated?.actions[step.id];
                 return (
-                  <div
+                  <li
                     key={step.id}
-                    className={`rounded-lg border p-4 transition-colors ${
-                      step.completed
-                        ? 'border-[var(--accent-border)] bg-[var(--accent-tint)]/40'
-                        : 'border-[var(--border-hairline)] bg-[var(--bg-surface)]'
+                    className={`px-5 py-4 transition-colors duration-150 ${
+                      step.completed ? 'bg-[var(--bg-canvas)]/60' : 'bg-[var(--bg-surface)]'
                     }`}
                   >
                     <div className="flex items-start gap-3">
                       <button
                         type="button"
+                        aria-pressed={step.completed}
                         onClick={() => onToggleActionDone(step.id)}
                         aria-label={`Mark step ${step.order} complete`}
-                        className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded border ${
+                        className={`btn-tactile mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-[var(--radius-inner)] border ${
                           step.completed
                             ? 'border-[var(--accent)] bg-[var(--accent)] text-white'
                             : 'border-[var(--border-strong)] bg-[var(--bg-canvas)]'
@@ -554,27 +615,31 @@ export function DefenseWorkbench({
                           <h4
                             className={`text-sm font-semibold ${
                               step.completed
-                                ? 'text-[var(--ink-secondary)] line-through'
+                                ? 'text-[var(--ink-muted)]'
                                 : 'text-[var(--ink-primary)]'
                             }`}
                           >
-                            {step.order}. {tStep?.title ?? step.title}
+                            <span className="tabular-nums">{step.order}.</span>{' '}
+                            {tStep?.title ?? step.title}
+                            {step.completed && (
+                              <span className="ml-2 text-xs font-medium text-[var(--accent)]">
+                                Done
+                              </span>
+                            )}
                           </h4>
 
                           {step.deadlineDays && (
                             <button
                               type="button"
                               onClick={() =>
-                                handleDownloadIcs(
-                                  step.title,
-                                  step.detail,
-                                  step.deadlineDays!
-                                )
+                                handleDownloadIcs(step.title, step.detail, step.deadlineDays!)
                               }
-                              className="inline-flex items-center gap-1 rounded border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2 py-0.5 text-[11px] font-medium text-[var(--accent)] hover:border-[var(--accent)]"
+                              className="btn-tactile btn-outline-hover inline-flex h-8 items-center gap-1 rounded-[var(--radius-control)] border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-2.5 text-[11px] font-medium text-[var(--accent)]"
                             >
-                              <CalendarPlus className="h-3 w-3" aria-hidden="true" />
-                              Add {step.deadlineDays}d Reminder (.ics)
+                              <CalendarPlus className="h-3.5 w-3.5" aria-hidden="true" />
+                              <span className="tabular-nums">
+                                Add {step.deadlineDays}d Reminder (.ics)
+                              </span>
                             </button>
                           )}
                         </div>
@@ -590,25 +655,24 @@ export function DefenseWorkbench({
                         )}
                       </div>
                     </div>
-                  </div>
+                  </li>
                 );
               })}
-            </div>
+            </ol>
           </div>
         )}
 
-        {/* ================= TAB 4: DISPUTE LETTER ================= */}
+        {/* ================= TAB 4: DISPUTE LETTER STUDIO ================= */}
         {activeTab === 'letter' && (
-          <div className="space-y-4" data-testid="letter-panel">
-            <div className="no-print flex flex-wrap items-center justify-between gap-2">
+          <div data-testid="letter-panel">
+            <div className="no-print flex flex-wrap items-start justify-between gap-3">
               <div>
-                <h3 className="font-serif-editorial text-xl font-semibold text-[var(--ink-primary)]">
-                  Formal Dispute & Appeal Letter
+                <h3 className="text-lg font-semibold tracking-tight text-[var(--ink-primary)]">
+                  Formal dispute & appeal letter
                 </h3>
-                <p className="text-xs text-[var(--ink-secondary)]">
-                  Automatically assembled from your{' '}
-                  {analysis.flags.filter((f) => f.includedInLetter).length} selected finding(s).
-                  Edit fields below before sending.
+                <p className="mt-0.5 text-xs text-[var(--ink-secondary)]">
+                  Assembled from {analysis.flags.filter((f) => f.includedInLetter).length} selected
+                  finding(s). Edit details below before sending.
                 </p>
               </div>
 
@@ -618,10 +682,10 @@ export function DefenseWorkbench({
                     type="button"
                     disabled={isPolishing}
                     onClick={handlePolishWithByok}
-                    className="inline-flex h-8 items-center gap-1.5 rounded-md border border-[var(--accent)] bg-[var(--accent-tint)] px-3 text-xs font-medium text-[var(--accent)] hover:bg-[var(--accent)] hover:text-white disabled:opacity-50"
+                    className="btn-tactile inline-flex h-9 items-center gap-1.5 rounded-[var(--radius-control)] border border-[var(--accent)] bg-[var(--accent-tint)] px-3 text-xs font-medium text-[var(--accent)] hover:bg-[var(--accent)] hover:text-white disabled:opacity-50"
                   >
                     <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
-                    {isPolishing ? 'Polishing...' : 'Polish with BYOK'}
+                    <span>{isPolishing ? 'Polishing...' : 'Polish with BYOK'}</span>
                   </button>
                 )}
 
@@ -629,64 +693,65 @@ export function DefenseWorkbench({
                   type="button"
                   onClick={handleCopyLetter}
                   data-testid="copy-letter-btn"
-                  className="inline-flex h-8 items-center gap-1.5 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 text-xs font-medium text-[var(--ink-primary)] hover:bg-[var(--bg-subtle)]"
+                  className="btn-tactile btn-outline-hover inline-flex h-9 items-center gap-1.5 rounded-[var(--radius-control)] border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 text-xs font-medium text-[var(--ink-primary)]"
                 >
                   {copied ? (
                     <CheckCircle2 className="h-3.5 w-3.5 text-[var(--accent)]" aria-hidden="true" />
                   ) : (
                     <Copy className="h-3.5 w-3.5" aria-hidden="true" />
                   )}
-                  {copied ? 'Copied' : 'Copy'}
+                  <span>{copied ? 'Copied' : 'Copy'}</span>
                 </button>
 
                 <button
                   type="button"
                   onClick={handleDownloadTxt}
                   data-testid="download-letter-btn"
-                  className="inline-flex h-8 items-center gap-1.5 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 text-xs font-medium text-[var(--ink-primary)] hover:bg-[var(--bg-subtle)]"
+                  className="btn-tactile btn-outline-hover inline-flex h-9 items-center gap-1.5 rounded-[var(--radius-control)] border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 text-xs font-medium text-[var(--ink-primary)]"
                 >
                   <Download className="h-3.5 w-3.5" aria-hidden="true" />
-                  .TXT
+                  <span>.TXT</span>
                 </button>
 
                 <button
                   type="button"
                   onClick={() => window.print()}
-                  className="inline-flex h-8 items-center gap-1.5 rounded-md bg-[var(--accent)] px-3 text-xs font-medium text-white hover:bg-[var(--accent-hover)]"
+                  className="btn-tactile btn-primary-hover inline-flex h-9 items-center gap-1.5 rounded-[var(--radius-control)] bg-[var(--accent)] px-3.5 text-xs font-semibold text-white"
                 >
                   <Printer className="h-3.5 w-3.5" aria-hidden="true" />
-                  Print / Save PDF
+                  <span>Print / Save PDF</span>
                 </button>
               </div>
             </div>
 
-            {/* Editable Metadata Fields */}
-            <div className="no-print grid gap-3 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-canvas)] p-3.5 sm:grid-cols-2">
+            {/* Clean Hairline-Separated Metadata Fields (No nested card wrapper) */}
+            <div className="no-print mt-5 grid gap-3.5 border-t border-[var(--border-hairline)] pt-4 sm:grid-cols-2">
               <div>
                 <label
                   htmlFor="meta-sender"
-                  className="block text-[11px] font-medium text-[var(--ink-secondary)]"
+                  className="block text-xs font-medium text-[var(--ink-secondary)]"
                 >
-                  Your Full Name
+                  Your full name
                 </label>
                 <input
                   id="meta-sender"
                   type="text"
+                  autoComplete="name"
                   value={analysis.metadata.senderName}
                   onChange={(e) => {
                     setCustomLetterOverride(null);
                     onUpdateMetadata({ senderName: e.target.value });
                   }}
-                  className="mt-1 h-8 w-full rounded border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5 text-xs text-[var(--ink-primary)]"
+                  className="mt-1 h-9 w-full rounded-[var(--radius-control)] border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 text-xs text-[var(--ink-primary)]"
                 />
               </div>
 
               <div>
                 <label
                   htmlFor="meta-account"
-                  className="block text-[11px] font-medium text-[var(--ink-secondary)]"
+                  className="block text-xs font-medium text-[var(--ink-secondary)]"
                 >
-                  Account / Case Reference #
+                  Account / case reference #
                 </label>
                 <input
                   id="meta-account"
@@ -696,16 +761,16 @@ export function DefenseWorkbench({
                     setCustomLetterOverride(null);
                     onUpdateMetadata({ accountOrCaseId: e.target.value });
                   }}
-                  className="mt-1 h-8 w-full rounded border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5 font-mono-tabular text-xs text-[var(--ink-primary)]"
+                  className="type-code mt-1 h-9 w-full rounded-[var(--radius-control)] border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 text-xs text-[var(--ink-primary)]"
                 />
               </div>
 
               <div>
                 <label
                   htmlFor="meta-recipient"
-                  className="block text-[11px] font-medium text-[var(--ink-secondary)]"
+                  className="block text-xs font-medium text-[var(--ink-secondary)]"
                 >
-                  Recipient Organization
+                  Recipient organization
                 </label>
                 <input
                   id="meta-recipient"
@@ -715,41 +780,42 @@ export function DefenseWorkbench({
                     setCustomLetterOverride(null);
                     onUpdateMetadata({ recipientOrg: e.target.value });
                   }}
-                  className="mt-1 h-8 w-full rounded border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5 text-xs text-[var(--ink-primary)]"
+                  className="mt-1 h-9 w-full rounded-[var(--radius-control)] border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 text-xs text-[var(--ink-primary)]"
                 />
               </div>
 
               <div>
                 <label
                   htmlFor="meta-address"
-                  className="block text-[11px] font-medium text-[var(--ink-secondary)]"
+                  className="block text-xs font-medium text-[var(--ink-secondary)]"
                 >
-                  Your Return Address
+                  Your return address
                 </label>
                 <input
                   id="meta-address"
                   type="text"
+                  autoComplete="street-address"
                   value={analysis.metadata.senderAddress}
                   onChange={(e) => {
                     setCustomLetterOverride(null);
                     onUpdateMetadata({ senderAddress: e.target.value });
                   }}
-                  className="mt-1 h-8 w-full rounded border border-[var(--border-hairline)] bg-[var(--bg-surface)] px-2.5 text-xs text-[var(--ink-primary)]"
+                  className="mt-1 h-9 w-full rounded-[var(--radius-control)] border border-[var(--border-hairline)] bg-[var(--bg-canvas)] px-3 text-xs text-[var(--ink-primary)]"
                 />
               </div>
             </div>
 
-            {/* Editable Formal Letter Paper */}
+            {/* Distinct Printable Formal Letter Sheet */}
             <textarea
               aria-label="Formal dispute letter content"
               data-testid="letter-textarea"
               rows={20}
               value={letterText}
               onChange={(e) => setCustomLetterOverride(e.target.value)}
-              className="print-letter-sheet w-full rounded-md border border-[var(--border-hairline)] bg-[#FFFEFC] p-5 font-serif-editorial text-sm leading-relaxed text-[var(--ink-primary)]"
+              className="print-letter-sheet type-editorial mt-5 w-full rounded-[var(--radius-control)] border border-[var(--border-hairline)] bg-[#FFFEFC] p-5 text-[15px] leading-[1.68] text-[var(--ink-primary)]"
             />
 
-            <p className="no-print text-[11px] leading-relaxed text-[var(--ink-muted)]">
+            <p className="no-print mt-3 text-[11px] leading-relaxed text-[var(--ink-muted)]">
               Educational advocacy notice: ClearRights provides plain-language billing and legal
               information to help you assert published statutory rights. It is not a law firm and
               does not constitute formal legal representation.

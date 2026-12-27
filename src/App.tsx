@@ -1,9 +1,10 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Header } from './components/Header';
 import { IntakeStudio } from './components/IntakeStudio';
 import { DocumentViewer } from './components/DocumentViewer';
 import { DefenseWorkbench } from './components/DefenseWorkbench';
 import { SettingsModal } from './components/SettingsModal';
+import { Toast } from './components/Toast';
 import { parseImageUrlWithOcr, parseUploadedFile, type ParsedDocument } from './ai/documentParser';
 import {
   analyzeParsedDocument,
@@ -56,6 +57,26 @@ export default function App() {
   const [qaHistory, setQaHistory] = useState<QAItem[]>([]);
   const [isAsking, setIsAsking] = useState(false);
 
+  const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const toastTimerRef = useRef<number | null>(null);
+  const settingsButtonRef = useRef<HTMLButtonElement | null>(null);
+  const workspaceRef = useRef<HTMLElement | null>(null);
+
+  const showToast = useCallback((msg: string) => {
+    setToastMessage(msg);
+    if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = window.setTimeout(() => {
+      setToastMessage(null);
+      toastTimerRef.current = null;
+    }, 3500);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
+    };
+  }, []);
+
   useEffect(() => {
     try {
       sessionStorage.setItem(SESSION_BYOK_KEY, JSON.stringify(byok));
@@ -72,7 +93,9 @@ export default function App() {
     try {
       const parsed = await loader();
       if (!parsed.rawText || parsed.rawText.trim().length < 20) {
-        throw new Error('Could not read enough text from this document. Try a clearer scan or paste text directly.');
+        throw new Error(
+          'Could not read enough text from this document. Try a clearer scan or paste the text directly.'
+        );
       }
       const result = await analyzeParsedDocument(parsed, setProgress);
       setAnalysis(result);
@@ -81,6 +104,9 @@ export default function App() {
       setTranslated(null);
       setQaHistory([]);
       setPiiMasked(false);
+      requestAnimationFrame(() => {
+        workspaceRef.current?.focus();
+      });
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to analyze document.');
     } finally {
@@ -132,6 +158,23 @@ export default function App() {
     } finally {
       setIsTranslating(false);
     }
+  };
+
+  const handleTogglePii = () => {
+    setPiiMasked((prev) => {
+      const next = !prev;
+      const count = analysis?.piiEntities.length ?? 0;
+      if (next) {
+        showToast(
+          count > 0
+            ? `PII Shield enabled — ${count} personal identifier(s) masked locally.`
+            : 'PII Shield enabled — no sensitive IDs detected in this text.'
+        );
+      } else {
+        showToast('PII Shield turned off.');
+      }
+      return next;
+    });
   };
 
   const handleToggleFlagInLetter = (flagId: string) => {
@@ -187,7 +230,11 @@ export default function App() {
   };
 
   return (
-    <div className="min-h-screen bg-[var(--bg-canvas)] text-[var(--ink-primary)]">
+    <div className="min-h-dvh bg-[var(--bg-canvas)] text-[var(--ink-primary)]">
+      <a href="#main-content" className="skip-link">
+        Skip to main content
+      </a>
+
       <Header
         hasAnalysis={Boolean(analysis)}
         telemetry={analysis?.telemetry}
@@ -196,8 +243,9 @@ export default function App() {
         piiMasked={piiMasked}
         piiCount={analysis?.piiEntities.length ?? 0}
         byok={byok}
+        settingsButtonRef={settingsButtonRef}
         onLanguageChange={handleLanguageChange}
-        onTogglePii={() => setPiiMasked((v) => !v)}
+        onTogglePii={handleTogglePii}
         onOpenSettings={() => setSettingsOpen(true)}
         onNewDocument={handleNewDocument}
       />
@@ -212,9 +260,15 @@ export default function App() {
           onSelectSample={handleSelectSample}
         />
       ) : (
-        <main className="mx-auto max-w-[1440px] px-4 py-6 sm:px-6">
+        <main
+          id="main-content"
+          ref={workspaceRef}
+          tabIndex={-1}
+          aria-label="Document analysis workspace"
+          className="mx-auto max-w-[1440px] px-4 py-6 outline-none sm:px-6"
+        >
           <div className="grid items-start gap-6 lg:grid-cols-12">
-            <div className="lg:col-span-5">
+            <div className="panel-enter min-w-0 lg:col-span-5">
               <DocumentViewer
                 analysis={analysis}
                 activeFlagId={activeFlagId}
@@ -222,7 +276,7 @@ export default function App() {
                 onSelectFlag={setActiveFlagId}
               />
             </div>
-            <div className="lg:col-span-7">
+            <div className="panel-enter-delayed min-w-0 lg:col-span-7">
               <DefenseWorkbench
                 analysis={analysis}
                 activeFlagId={activeFlagId}
@@ -237,6 +291,7 @@ export default function App() {
                 onToggleActionDone={handleToggleActionDone}
                 onUpdateMetadata={handleUpdateMetadata}
                 onAskQuestion={handleAskQuestion}
+                onNotify={showToast}
               />
             </div>
           </div>
@@ -247,9 +302,12 @@ export default function App() {
         open={settingsOpen}
         byok={byok}
         telemetry={analysis?.telemetry}
+        returnFocusRef={settingsButtonRef}
         onChangeByok={setByok}
         onClose={() => setSettingsOpen(false)}
       />
+
+      <Toast message={toastMessage} onDismiss={() => setToastMessage(null)} />
     </div>
   );
 }
