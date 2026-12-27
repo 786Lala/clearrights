@@ -1,0 +1,403 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=1920, height=1080, initial-scale=1.0" />
+    <title>ClearRights Demo Slides</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Newsreader:wght@500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <style>
+      * { box-sizing: border-box; margin: 0; padding: 0; }
+      body {
+        width: 1920px;
+        height: 1080px;
+        overflow: hidden;
+        background: #F8F6F1;
+        color: #18181B;
+        font-family: 'DM Sans', system-ui, sans-serif;
+        position: relative;
+      }
+      .frame {
+        width: 1920px;
+        height: 1080px;
+        padding: 96px 128px 140px;
+        display: flex;
+        flex-direction: column;
+        justify-content: space-between;
+      }
+      .brand-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        border-bottom: 1px solid #E4DFD5;
+        padding-bottom: 24px;
+      }
+      .brand {
+        display: flex;
+        align-items: center;
+        gap: 16px;
+      }
+      .logo-box {
+        width: 48px;
+        height: 48px;
+        border-radius: 10px;
+        background: #0F5132;
+        color: #fff;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-family: 'Newsreader', Georgia, serif;
+        font-size: 28px;
+        font-weight: 700;
+      }
+      .brand-name {
+        font-family: 'Newsreader', Georgia, serif;
+        font-size: 32px;
+        font-weight: 600;
+        letter-spacing: -0.02em;
+      }
+      .track-tag {
+        font-size: 18px;
+        font-weight: 600;
+        color: #0F5132;
+        background: #ECF5F0;
+        border: 1px solid #B7DEC9;
+        padding: 8px 18px;
+        border-radius: 8px;
+      }
+      h1 {
+        font-family: 'Newsreader', Georgia, serif;
+        font-size: 76px;
+        line-height: 1.08;
+        letter-spacing: -0.025em;
+        font-weight: 600;
+        max-width: 1450px;
+        animation: rise 650ms ease-out both;
+      }
+      .lead {
+        margin-top: 26px;
+        font-size: 28px;
+        line-height: 1.48;
+        color: #57534E;
+        max-width: 1280px;
+        animation: rise 750ms ease-out 120ms both;
+      }
+      .cards {
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+        gap: 28px;
+        margin-top: 52px;
+      }
+      .card {
+        background: #FFFFFF;
+        border: 1px solid #E4DFD5;
+        border-radius: 14px;
+        padding: 34px 36px;
+        animation: rise 700ms ease-out both;
+      }
+      .card:nth-child(2) { animation-delay: 140ms; }
+      .card:nth-child(3) { animation-delay: 280ms; }
+      .stat {
+        font-size: 56px;
+        font-weight: 700;
+        letter-spacing: -0.03em;
+        font-variant-numeric: tabular-nums;
+        color: #0F5132;
+      }
+      .stat.red { color: #B91C1C; }
+      .card-title {
+        margin-top: 14px;
+        font-size: 23px;
+        font-weight: 700;
+        color: #18181B;
+      }
+      .card-desc {
+        margin-top: 10px;
+        font-size: 19px;
+        line-height: 1.5;
+        color: #57534E;
+      }
+      .arch-grid {
+        margin-top: 44px;
+        display: grid;
+        grid-template-columns: 1fr 64px 1.25fr 64px 1fr;
+        align-items: stretch;
+        gap: 0;
+      }
+      .arch-col {
+        background: #FFFFFF;
+        border: 1px solid #E4DFD5;
+        border-radius: 14px;
+        padding: 30px 32px;
+        display: flex;
+        flex-direction: column;
+        gap: 16px;
+        animation: rise 650ms ease-out both;
+      }
+      .arch-col.primary {
+        border: 2px solid #0F5132;
+        background: #FCFEFD;
+      }
+      .arch-arrow {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 36px;
+        color: #0F5132;
+        font-weight: 700;
+      }
+      .arch-head {
+        font-size: 22px;
+        font-weight: 700;
+        color: #0F5132;
+      }
+      .pill-row {
+        background: #F8F6F1;
+        border: 1px solid #E4DFD5;
+        border-radius: 8px;
+        padding: 14px 16px;
+      }
+      .pill-name {
+        font-size: 18px;
+        font-weight: 700;
+        color: #18181B;
+      }
+      .pill-sub {
+        margin-top: 4px;
+        font-family: 'JetBrains Mono', monospace;
+        font-size: 14px;
+        color: #57534E;
+      }
+      .footer-note {
+        font-family: 'JetBrains Mono', monospace;
+        font-size: 17px;
+        color: #57534E;
+        display: flex;
+        justify-content: space-between;
+        border-top: 1px solid #E4DFD5;
+        padding-top: 20px;
+      }
+      .highlight-banner {
+        margin-top: 38px;
+        background: #0F5132;
+        color: #FFFFFF;
+        border-radius: 14px;
+        padding: 32px 42px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        animation: rise 700ms ease-out 240ms both;
+      }
+      .highlight-banner h2 {
+        font-family: 'Newsreader', Georgia, serif;
+        font-size: 38px;
+        font-weight: 600;
+      }
+      .highlight-banner p {
+        margin-top: 6px;
+        font-size: 20px;
+        color: #D7EFE2;
+      }
+      .repo-box {
+        font-family: 'JetBrains Mono', monospace;
+        background: rgba(255,255,255,0.12);
+        border: 1px solid rgba(255,255,255,0.28);
+        padding: 16px 24px;
+        border-radius: 10px;
+        font-size: 20px;
+        text-align: right;
+      }
+      @keyframes rise {
+        from { opacity: 0; transform: translateY(18px); }
+        to { opacity: 1; transform: translateY(0); }
+      }
+    </style>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script>
+      const params = new URLSearchParams(window.location.search);
+      const scene = Number(params.get('scene') || '1');
+      const root = document.getElementById('root');
+
+      if (scene === 1) {
+        root.innerHTML = `
+          <div class="frame">
+            <div class="brand-row">
+              <div class="brand">
+                <div class="logo-box">C</div>
+                <div class="brand-name">ClearRights</div>
+              </div>
+              <div class="track-tag">ForgeHacks · AI for Social Good</div>
+            </div>
+
+            <div>
+              <h1>Read the fine print privately.</h1>
+              <p class="lead">
+                Everyday families face confusing medical bills, predatory leases, and sudden benefits denials — yet uploading private records to cloud AI exposes deeply sensitive personal data.
+              </p>
+
+              <div class="cards">
+                <div class="card">
+                  <div class="stat red">~80%</div>
+                  <div class="card-title">Medical Bills Contain Errors</div>
+                  <div class="card-desc">Duplicate CPT codes, unbundled lab panels, and illegal out-of-network surprise charges go unchallenged every day.</div>
+                </div>
+                <div class="card">
+                  <div class="stat red">10–30d</div>
+                  <div class="card-title">Hidden Legal Deadlines</div>
+                  <div class="card-desc">Eviction notices and Medicaid termination letters bury short appeal and benefit-continuation windows in dense legal text.</div>
+                </div>
+                <div class="card">
+                  <div class="stat">0 Bytes</div>
+                  <div class="card-title">Sent to External Servers</div>
+                  <div class="card-desc">ClearRights runs real neural OCR and transformer models locally inside your browser — protecting privacy by default.</div>
+                </div>
+              </div>
+            </div>
+
+            <div class="footer-note">
+              <span>ClearRights · On-Device AI Document Defender</span>
+              <span>Medical Bills · Residential Leases · Civic & Benefits Notices</span>
+            </div>
+          </div>
+        `;
+      } else if (scene === 2) {
+        root.innerHTML = `
+          <div class="frame">
+            <div class="brand-row">
+              <div class="brand">
+                <div class="logo-box">C</div>
+                <div class="brand-name">ClearRights Architecture</div>
+              </div>
+              <div class="track-tag">100% Client-Side Neural Pipeline</div>
+            </div>
+
+            <div>
+              <h1>Real neural AI inside a zero-server web app.</h1>
+              <p class="lead">
+                Every stage executes inside isolated browser Web Workers using WebAssembly — zero API key required, zero document uploads.
+              </p>
+
+              <div class="arch-grid">
+                <div class="arch-col">
+                  <div class="arch-head">1. Local Ingestion</div>
+                  <div class="pill-row">
+                    <div class="pill-name">PDF & Scan Reader</div>
+                    <div class="pill-sub">pdfjs-dist + Tesseract.js LSTM OCR</div>
+                  </div>
+                  <div class="pill-row">
+                    <div class="pill-name">Inline PII Privacy Shield</div>
+                    <div class="pill-sub">Detects & masks SSN, MRN, DOB, phone</div>
+                  </div>
+                  <div class="pill-row">
+                    <div class="pill-name">Exact-Offset Clause Splitter</div>
+                    <div class="pill-sub">Links findings directly to source lines</div>
+                  </div>
+                </div>
+
+                <div class="arch-arrow">→</div>
+
+                <div class="arch-col primary">
+                  <div class="arch-head">2. On-Device Transformer Audit</div>
+                  <div class="pill-row">
+                    <div class="pill-name">Semantic Clause Embeddings</div>
+                    <div class="pill-sub">Xenova/all-MiniLM-L6-v2 (384-d ONNX q8)</div>
+                  </div>
+                  <div class="pill-row">
+                    <div class="pill-name">Zero-Shot Risk Entailment</div>
+                    <div class="pill-sub">Xenova/nli-deberta-v3-xsmall (ONNX q8)</div>
+                  </div>
+                  <div class="pill-row">
+                    <div class="pill-name">CPT Billing & Statutory Cross-Check</div>
+                    <div class="pill-sub">No Surprises Act · IRS 501(r) · URLTA · 42 CFR</div>
+                  </div>
+                </div>
+
+                <div class="arch-arrow">→</div>
+
+                <div class="arch-col">
+                  <div class="arch-head">3. Action & Access</div>
+                  <div class="pill-row">
+                    <div class="pill-name">Multilingual + Arabic RTL</div>
+                    <div class="pill-sub">MarianMT ONNX + ES / AR / FR / ZH</div>
+                  </div>
+                  <div class="pill-row">
+                    <div class="pill-name">Formal Dispute Letter Studio</div>
+                    <div class="pill-sub">Dynamic citations · Print/PDF · .ICS alerts</div>
+                  </div>
+                  <div class="pill-row">
+                    <div class="pill-name">Optional Redacted BYOK</div>
+                    <div class="pill-sub">Gemini / OpenAI (sessionStorage only)</div>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div class="footer-note">
+              <span>Transformers.js v3 · ONNX Runtime Web · Tesseract.js · React 19 + TypeScript</span>
+              <span>Network bytes uploaded: 0 B</span>
+            </div>
+          </div>
+        `;
+      } else {
+        root.innerHTML = `
+          <div class="frame">
+            <div class="brand-row">
+              <div class="brand">
+                <div class="logo-box">C</div>
+                <div class="brand-name">ClearRights</div>
+              </div>
+              <div class="track-tag">AI for Social Good · Open Source</div>
+            </div>
+
+            <div>
+              <h1>Built for real people, ready for anyone to use today.</h1>
+              <p class="lead">
+                Zero server bills, zero user accounts, and zero surveillance — empowering patients, tenants, and legal aid volunteers on any browser.
+              </p>
+
+              <div class="cards">
+                <div class="card">
+                  <div class="stat">3 Domains</div>
+                  <div class="card-title">High-Stakes Everyday Rights</div>
+                  <div class="card-desc">Audits medical bills, residential leases & eviction notices, and Medicaid/benefits terminations with real statutory citations.</div>
+                </div>
+                <div class="card">
+                  <div class="stat">5 Languages</div>
+                  <div class="card-title">Accessible Beyond English</div>
+                  <div class="card-desc">Plain-language Grade-6 summaries in English, Spanish, Arabic (RTL), French, and Chinese — plus local vector RAG Q&A.</div>
+                </div>
+                <div class="card">
+                  <div class="stat">$0 Cost</div>
+                  <div class="card-title">Static GitHub Pages Hosting</div>
+                  <div class="card-desc">Runs completely client-side so community organizations can fork, host, and scale ClearRights at zero infrastructure cost.</div>
+                </div>
+              </div>
+
+              <div class="highlight-banner">
+                <div>
+                  <h2>ClearRights — Read the fine print privately.</h2>
+                  <p>Try the live on-device demo directly in your browser with no API key required.</p>
+                </div>
+                <div class="repo-box">
+                  <div>github.com/786Lala/clearrights</div>
+                  <div style="font-size: 16px; opacity: 0.85; margin-top: 6px;">786lala.github.io/clearrights</div>
+                </div>
+              </div>
+            </div>
+
+            <div class="footer-note">
+              <span>Submitted to ForgeHacks · AI for Social Good Track</span>
+              <span>Thank you for watching</span>
+            </div>
+          </div>
+        `;
+      }
+    </script>
+  </body>
+</html>

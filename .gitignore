@@ -1,0 +1,11 @@
+node_modules
+dist
+.DS_Store
+*.log
+.env
+.env.local
+demo/raw
+demo/audio
+demo/frames
+test-results
+playwright-report
